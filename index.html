@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nora | Neural Search</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .glass { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); }
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.3s ease; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen">
+
+<div id="app" class="max-w-6xl mx-auto p-6">
+    
+    <!-- HEADER -->
+    <div class="text-center mb-10 mt-10">
+        <h1 class="text-5xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-indigo-600 mb-2">
+            Nora Search
+        </h1>
+        <p class="text-slate-500 text-lg">Semantic Retrieval on 1.4 Million Products</p>
+    </div>
+
+    <!-- SEARCH BAR -->
+    <div class="sticky top-6 z-50 mb-8">
+        <div class="relative max-w-2xl mx-auto group">
+            <div class="absolute -inset-1 bg-gradient-to-r from-blue-600 to-indigo-600 rounded-lg blur opacity-25 group-hover:opacity-50 transition duration-1000 group-hover:duration-200"></div>
+            <div class="relative glass rounded-lg shadow-xl ring-1 ring-slate-900/5">
+                <input 
+                    v-model="query" 
+                    @keyup.enter="performSearch"
+                    type="text" 
+                    class="w-full bg-transparent p-5 text-xl outline-none placeholder:text-slate-400"
+                    placeholder="Describe what you're looking for... (e.g. 'coding keyboard with clicky keys')"
+                >
+                <button 
+                    @click="performSearch"
+                    class="absolute right-3 top-3 bg-blue-600 text-white px-6 py-2 rounded-md font-medium hover:bg-blue-700 transition-all flex items-center gap-2"
+                >
+                    <i v-if="loading" class="fas fa-circle-notch fa-spin"></i>
+                    <span v-else>Search</span>
+                </button>
+            </div>
+        </div>
+        
+        <!-- METRICS BADGE -->
+        <div v-if="metrics" class="text-center mt-3 flex justify-center gap-4 text-sm font-mono text-slate-500">
+            <span class="bg-white px-3 py-1 rounded-full shadow-sm border border-slate-200">
+                 Total: {{ metrics.total_time_ms }}ms
+            </span>
+            <span class="bg-white px-3 py-1 rounded-full shadow-sm border border-slate-200">
+                 AI Embed(AWS Bedrock): {{ metrics.embed_time_ms }}ms
+            </span>
+            <span class="bg-green-50 px-3 py-1 rounded-full shadow-sm border border-green-200 text-green-700">
+                 DB Retrieval(Qdrant): {{ metrics.qdrant_time_ms }}ms
+            </span>
+        </div>
+    </div>
+
+    <!-- RESULTS GRID -->
+    <transition name="fade">
+        <div v-if="results.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div v-for="item in results" :key="item.id" class="bg-white rounded-xl shadow-sm hover:shadow-xl transition-all duration-300 border border-slate-100 overflow-hidden flex flex-col group">
+                <!-- Image -->
+                <div class="h-48 bg-slate-200 relative overflow-hidden">
+                    <img :src="item.image" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                    <div class="absolute top-2 right-2 bg-black/70 text-white text-xs px-2 py-1 rounded backdrop-blur-md">
+                        {{ (item.score * 100).toFixed(1) }}% Match
+                    </div>
+                </div>
+                
+                <!-- Content -->
+                <div class="p-5 flex-1 flex flex-col">
+                    <div class="text-xs font-bold text-blue-600 uppercase tracking-wider mb-1">{{ item.category }}</div>
+                    <h3 class="font-bold text-slate-800 leading-tight mb-2 line-clamp-2">{{ item.title }}</h3>
+                    <div class="mt-auto pt-4 flex justify-between items-center border-t border-slate-50">
+                        <span class="text-xl font-bold text-slate-900">${{ item.price }}</span>
+                        <a :href="item.url" target="_blank" class="text-sm text-slate-400 hover:text-blue-600">View <i class="fas fa-external-link-alt ml-1"></i></a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </transition>
+    
+    <!-- EMPTY STATE -->
+    <div v-if="!loading && results.length === 0 && hasSearched" class="text-center text-slate-400 mt-20">
+        <i class="fas fa-ghost text-6xl mb-4 opacity-50"></i>
+        <p class="text-xl">No results found.</p>
+    </div>
+
+</div>
+
+<script>
+    const { createApp } = Vue
+
+    createApp({
+        data() {
+            return {
+                query: '',
+                results: [],
+                metrics: null,
+                loading: false,
+                hasSearched: false
+            }
+        },
+        methods: {
+            async performSearch() {
+                if (!this.query.trim()) return;
+                
+                this.loading = true;
+                this.results = [];
+                this.metrics = null;
+                
+                try {
+                    const res = await fetch('/search', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ query: this.query, limit: 12 })
+                    });
+                    
+                    const data = await res.json();
+                    this.results = data.results;
+                    this.metrics = data.metrics;
+                    this.hasSearched = true;
+                } catch (e) {
+                    console.error(e);
+                    alert("API Error! Is the backend running?");
+                } finally {
+                    this.loading = false;
+                }
+            }
+        }
+    }).mount('#app')
+</script>
+</body>
+</html>
